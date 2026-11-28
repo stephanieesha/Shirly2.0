@@ -4,6 +4,7 @@ import { useSelector } from 'react-redux'
 import receiptService, { errorMessage } from '../features/receipts/receiptService'
 import itemService from '../features/items/itemService'
 import { toReviewLines, lineProblem, linesTotal, buildAnswer } from '../features/receipts/reviewLines'
+import { describeUploadProblem } from '../features/receipts/uploadProblem'
 
 const money = (amount) =>
   `₦${Number(amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -22,9 +23,13 @@ function ReceiptPage() {
   const navigate = useNavigate()
   const { user } = useSelector((state) => state.auth)
   const fileInput = useRef(null)
+  const lastPhoto = useRef(null)
+  const problemBox = useRef(null)
 
   const [step, setStep] = useState('choose') // choose, reading, review, saving, done
   const [error, setError] = useState('')
+  // Set, together with the step 'choose', when a photo could not be read. Cleared when the next one is sent.
+  const [uploadProblem, setUploadProblem] = useState(null)
   const [receipt, setReceipt] = useState(null)
   const [lines, setLines] = useState([])
   const [date, setDate] = useState('')
@@ -39,15 +44,21 @@ function ReceiptPage() {
       .catch(() => setError('Your items could not be loaded. Reload the page and try again.'))
   }, [user, navigate])
 
+  // The problem appears where the button that was just pressed used to be, so move there.
+  useEffect(() => {
+    if (uploadProblem && problemBox.current) problemBox.current.focus()
+  }, [uploadProblem])
+
   const itemChoices = useMemo(
     () => [...myItems].sort((a, b) => a.name.localeCompare(b.name)),
     [myItems]
   )
 
-  const onPhoto = async (event) => {
-    const file = event.target.files && event.target.files[0]
-    if (!file) return
+  // Sends a photo to be read. Also sends the same photo again after a problem that may pass.
+  const readPhoto = async (file) => {
+    lastPhoto.current = file
     setError('')
+    setUploadProblem(null)
     setStep('reading')
     try {
       const data = await receiptService.uploadReceipt(file, user.token)
@@ -57,9 +68,14 @@ function ReceiptPage() {
       setReadsLeft(data.remainingToday)
       setStep('review')
     } catch (err) {
-      setError(errorMessage(err))
+      setUploadProblem(describeUploadProblem(err))
       setStep('choose')
     }
+  }
+
+  const onPhoto = (event) => {
+    const file = event.target.files && event.target.files[0]
+    if (file) readPhoto(file)
   }
 
   const changeLine = (key, changes) =>
@@ -111,19 +127,53 @@ function ReceiptPage() {
         {error && <div role='alert' style={s.errorBox}>{error}</div>}
 
         {step === 'choose' && (
+          <input
+            ref={fileInput}
+            type='file'
+            accept='image/jpeg,image/png,image/webp'
+            aria-label='Receipt photo'
+            onChange={onPhoto}
+            style={{ display: 'none' }}
+          />
+        )}
+
+        {step === 'choose' && !uploadProblem && (
           <div style={s.card}>
             <div style={s.cardIcon}>🧾</div>
             <div style={s.cardTitle}>Choose a photo of your receipt</div>
             <div style={s.cardSub}>JPEG, PNG or WebP. Lay the receipt flat and get all of it in the photo.</div>
-            <input
-              ref={fileInput}
-              type='file'
-              accept='image/jpeg,image/png,image/webp'
-              aria-label='Receipt photo'
-              onChange={onPhoto}
-              style={{ display: 'none' }}
-            />
             <button style={s.primaryBtn} onClick={() => fileInput.current.click()}>Choose a photo</button>
+          </div>
+        )}
+
+        {uploadProblem && (
+          <div ref={problemBox} tabIndex={-1} role='alert' className='problemPanel' style={s.problemCard}>
+            <div style={s.problemTitle}>{uploadProblem.title}</div>
+            <div style={s.problemMessage}>{uploadProblem.message}</div>
+            {uploadProblem.tips.length > 0 && (
+              <div style={s.tips}>
+                <div style={s.tipsTitle}>For a better photo</div>
+                <ul style={s.tipList}>
+                  {uploadProblem.tips.map((tip) => <li key={tip}>{tip}</li>)}
+                </ul>
+              </div>
+            )}
+            {uploadProblem.note && <div style={s.problemNote}>{uploadProblem.note}</div>}
+            <div style={s.actions}>
+              {uploadProblem.retry && (
+                <button style={s.primaryBtn} onClick={() => readPhoto(lastPhoto.current)}>Try again</button>
+              )}
+              {uploadProblem.chooseAgain ? (
+                <button
+                  style={uploadProblem.retry ? s.secondaryBtn : s.primaryBtn}
+                  onClick={() => fileInput.current.click()}
+                >
+                  Choose another photo
+                </button>
+              ) : (
+                <button style={s.primaryBtn} onClick={() => navigate('/dashboard')}>Back to dashboard</button>
+              )}
+            </div>
           </div>
         )}
 
@@ -131,7 +181,7 @@ function ReceiptPage() {
           <div style={s.card} role='status'>
             <div className='loadingSpinner' style={s.spinner} />
             <div style={s.cardTitle}>Reading your receipt…</div>
-            <div style={s.cardSub}>This can take up to a minute. Keep this page open.</div>
+            <div style={s.cardSub}>This can take a minute or two. Keep this page open.</div>
           </div>
         )}
 
@@ -327,6 +377,13 @@ const s = {
   pageTitle: { fontFamily: 'Georgia, serif', fontSize: '22px', fontWeight: '600', color: '#2A1E14', margin: 0 },
   pageSub: { fontSize: '13px', color: '#8C6F5A', margin: '3px 0 0' },
   errorBox: { background: '#FBEDE6', border: '0.5px solid #E3B7A0', color: '#7A2E10', borderRadius: '10px', padding: '12px 14px', fontSize: '13px' },
+  problemCard: { background: '#FBEDE6', border: '0.5px solid #E3B7A0', borderRadius: '14px', padding: '22px 20px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', textAlign: 'center' },
+  problemTitle: { fontSize: '16px', fontWeight: '500', color: '#7A2E10' },
+  problemMessage: { fontSize: '14px', color: '#7A2E10', maxWidth: '460px' },
+  tips: { background: '#fff', border: '0.5px solid #E3B7A0', borderRadius: '10px', padding: '10px 14px', textAlign: 'left', maxWidth: '460px', width: '100%', boxSizing: 'border-box' },
+  tipsTitle: { fontSize: '12px', fontWeight: '500', color: '#8C6F5A', marginBottom: '4px' },
+  tipList: { margin: 0, paddingLeft: '18px', listStyleType: 'disc', fontSize: '13px', color: '#3D2B1F', lineHeight: 1.6 },
+  problemNote: { fontSize: '12px', color: '#8C6F5A' },
   card: { background: '#fff', border: '0.5px solid #E2D5C3', borderRadius: '14px', padding: '28px 20px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', textAlign: 'center' },
   cardIcon: { fontSize: '34px' },
   cardTitle: { fontSize: '16px', fontWeight: '500', color: '#2A1E14' },

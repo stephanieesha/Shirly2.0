@@ -111,20 +111,11 @@ describe('choosing a photo', () => {
 
     expect(receiptService.uploadReceipt).toHaveBeenCalledWith(file, 'tok-1')
     expect(screen.getByText('Reading your receipt…')).toBeInTheDocument()
+    expect(screen.getByText('This can take a minute or two. Keep this page open.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Choose a photo' })).not.toBeInTheDocument()
 
     finish(uploaded())
     expect(await screen.findByRole('button', { name: /Approve and save/ })).toBeInTheDocument()
-  })
-
-  it('shows the server\'s message and lets the person choose again when the photo cannot be used', async () => {
-    receiptService.uploadReceipt.mockRejectedValue({ response: { data: { message: "This doesn't look like a receipt. Upload a photo of a shopping receipt." } } })
-    const user = userEvent.setup()
-    renderPage()
-    await user.upload(screen.getByLabelText('Receipt photo'), photo())
-
-    expect(await screen.findByRole('alert')).toHaveTextContent("This doesn't look like a receipt.")
-    expect(screen.getByRole('button', { name: 'Choose a photo' })).toBeInTheDocument()
   })
 
   it('ignores a choice that has no file in it', async () => {
@@ -156,6 +147,244 @@ describe('choosing a photo', () => {
     )
     expect(await screen.findByText('Login page')).toBeInTheDocument()
     expect(itemService.getItems).not.toHaveBeenCalled()
+  })
+})
+
+describe('when a photo cannot be read', () => {
+  // What axios throws when the server answers with an error. A body that is a page, not a
+  // message, is what a proxy sends when it gives up on the server.
+  const refused = (status, message) => ({
+    isAxiosError: true,
+    message: `Request failed with status code ${status}`,
+    response: { status, data: message === undefined ? '<html>Bad Gateway</html>' : { message } },
+  })
+  const noAnswer = (code, message = 'Network Error') => ({ isAxiosError: true, code, message })
+
+  // Opens the page and sends a photo that fails with this error.
+  const failWith = async (error) => {
+    receiptService.uploadReceipt.mockRejectedValue(error)
+    const user = userEvent.setup()
+    renderPage()
+    const file = photo()
+    await user.upload(screen.getByLabelText('Receipt photo'), file)
+    await screen.findByRole('alert')
+    return { user, file }
+  }
+
+  const unreadable = "This doesn't look like a receipt. Upload a photo of a shopping receipt."
+
+  it('says what happened, how to take a better photo, and that the upload was not used up', async () => {
+    await failWith(refused(422, unreadable))
+    const panel = screen.getByRole('alert')
+
+    expect(within(panel).getByText("We couldn't read that receipt")).toBeInTheDocument()
+    expect(within(panel).getByText(unreadable)).toBeInTheDocument()
+    expect(within(panel).getByText('For a better photo')).toBeInTheDocument()
+    expect(within(panel).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Lay the receipt flat on a plain surface.',
+      'Use good light and avoid glare and shadows.',
+      'Fit the whole receipt in the photo, from top to bottom.',
+    ])
+    expect(within(panel).getByText("This photo did not use up one of today's uploads.")).toBeInTheDocument()
+  })
+
+  it('moves the focus to the problem, so a keyboard or screen reader user finds it', async () => {
+    await failWith(refused(422, unreadable))
+    expect(screen.getByRole('alert')).toHaveFocus()
+  })
+
+  it('offers another photo in place of the usual first screen, and not the same photo again', async () => {
+    await failWith(refused(422, unreadable))
+
+    expect(screen.getByRole('button', { name: 'Choose another photo' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Choose a photo' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Choose a photo of your receipt')).not.toBeInTheDocument()
+  })
+
+  it('opens the photo picker from Choose another photo', async () => {
+    const { user } = await failWith(refused(422, unreadable))
+    const open = jest.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
+    try {
+      await user.click(screen.getByRole('button', { name: 'Choose another photo' }))
+      expect(open).toHaveBeenCalledTimes(1)
+      expect(open.mock.instances[0]).toBe(screen.getByLabelText('Receipt photo'))
+    } finally {
+      open.mockRestore()
+    }
+  })
+
+  it('reads the other photo when one is chosen, and the problem goes away', async () => {
+    const { user } = await failWith(refused(422, unreadable))
+    receiptService.uploadReceipt.mockResolvedValue(uploaded())
+    const another = new File(['a better photo'], 'second.jpg', { type: 'image/jpeg' })
+    await user.upload(screen.getByLabelText('Receipt photo'), another)
+
+    expect(receiptService.uploadReceipt).toHaveBeenLastCalledWith(another, 'tok-1')
+    expect(await screen.findByRole('button', { name: /Approve and save/ })).toBeInTheDocument()
+    expect(screen.queryByText("We couldn't read that receipt")).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('lets the person choose the very same photo again, as a browser ignores a choice that has not changed', async () => {
+    // The photo picker is only on the page while the page asks for a photo, so each time it
+    // comes back it is a new one that has nothing chosen in it.
+    const { user, file } = await failWith(refused(422, unreadable))
+    receiptService.uploadReceipt.mockResolvedValue(uploaded())
+    await user.upload(screen.getByLabelText('Receipt photo'), file)
+
+    expect(receiptService.uploadReceipt).toHaveBeenCalledTimes(2)
+    expect(receiptService.uploadReceipt.mock.calls[1][0]).toBe(file)
+    expect(await screen.findByRole('button', { name: /Approve and save/ })).toBeInTheDocument()
+  })
+
+  it('takes the problem away while the next photo is being read', async () => {
+    const { user } = await failWith(refused(422, unreadable))
+    receiptService.uploadReceipt.mockReturnValue(new Promise(() => {}))
+    await user.upload(screen.getByLabelText('Receipt photo'), photo())
+
+    expect(screen.getByText('Reading your receipt…')).toBeInTheDocument()
+    expect(screen.queryByText("We couldn't read that receipt")).not.toBeInTheDocument()
+  })
+
+  it('does not bring an old problem back after a good read and a fresh start', async () => {
+    const { user } = await failWith(refused(422, unreadable))
+    receiptService.uploadReceipt.mockResolvedValue(uploaded())
+    await user.upload(screen.getByLabelText('Receipt photo'), photo())
+    await user.click(await screen.findByRole('button', { name: 'Discard and start over' }))
+
+    expect(screen.getByRole('button', { name: 'Choose a photo' })).toBeInTheDocument()
+    expect(screen.queryByText("We couldn't read that receipt")).not.toBeInTheDocument()
+  })
+
+  it('too large: shows the limit the server gave and offers another photo', async () => {
+    await failWith(refused(413, 'That photo is larger than 5 MB. Crop it or take it again at a lower quality.'))
+    const panel = screen.getByRole('alert')
+
+    expect(within(panel).getByText('That photo is too big')).toBeInTheDocument()
+    expect(within(panel).getByText('That photo is larger than 5 MB. Crop it or take it again at a lower quality.')).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: 'Choose another photo' })).toBeInTheDocument()
+    expect(within(panel).queryByText('For a better photo')).not.toBeInTheDocument()
+    expect(within(panel).queryByText(/did not use up/)).not.toBeInTheDocument()
+  })
+
+  it('the wrong kind of file: says which kinds work and offers another photo', async () => {
+    await failWith(refused(415, 'Upload a JPEG, PNG or WebP photo of the receipt.'))
+    const panel = screen.getByRole('alert')
+
+    expect(within(panel).getByText("That kind of file can't be read")).toBeInTheDocument()
+    expect(within(panel).getByText('Upload a JPEG, PNG or WebP photo of the receipt.')).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: 'Choose another photo' })).toBeInTheDocument()
+  })
+
+  describe('when trying again could work', () => {
+    it('reading is busy: sends the very same photo again', async () => {
+      const { user, file } = await failWith(refused(503, 'Receipt reading is busy right now. Try again in a minute.'))
+      const panel = screen.getByRole('alert')
+      expect(within(panel).getByText("Receipt reading isn't working right now")).toBeInTheDocument()
+      expect(within(panel).getByText('Receipt reading is busy right now. Try again in a minute.')).toBeInTheDocument()
+
+      receiptService.uploadReceipt.mockResolvedValue(uploaded())
+      await user.click(screen.getByRole('button', { name: 'Try again' }))
+
+      expect(receiptService.uploadReceipt).toHaveBeenCalledTimes(2)
+      expect(receiptService.uploadReceipt.mock.calls[1][0]).toBe(file)
+      expect(receiptService.uploadReceipt.mock.calls[1][1]).toBe('tok-1')
+      expect(await screen.findByRole('button', { name: /Approve and save/ })).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('still offers another photo, as the second choice', async () => {
+      await failWith(refused(503, 'Receipt reading is busy right now. Try again in a minute.'))
+      expect(screen.getByRole('button', { name: 'Choose another photo' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    })
+
+    it('shows that it is reading again while it tries, then the problem again if it fails again', async () => {
+      const { user } = await failWith(refused(503, 'Receipt reading is busy right now. Try again in a minute.'))
+      let fail
+      receiptService.uploadReceipt.mockReturnValue(new Promise((resolve, reject) => { fail = reject }))
+      await user.click(screen.getByRole('button', { name: 'Try again' }))
+
+      expect(screen.getByText('Reading your receipt…')).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+      fail(refused(504, 'Reading the receipt took too long. Try again.'))
+      const panel = await screen.findByRole('alert')
+      expect(within(panel).getByText('Reading the receipt took too long. Try again.')).toBeInTheDocument()
+      expect(panel).toHaveFocus()
+      expect(receiptService.uploadReceipt).toHaveBeenCalledTimes(2)
+    })
+
+    it.each([502, 503, 504])('%i from a proxy, with a page and no message: plain words, not axios\'s', async (status) => {
+      await failWith(refused(status))
+      const panel = screen.getByRole('alert')
+
+      expect(within(panel).getByText('Reading is busy or unavailable. Try again in a minute.')).toBeInTheDocument()
+      expect(panel).not.toHaveTextContent('status code')
+      expect(within(panel).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    })
+
+    it('the server cannot be reached: says to check the connection, and sends the same photo again', async () => {
+      const { user, file } = await failWith(noAnswer('ERR_NETWORK'))
+      const panel = screen.getByRole('alert')
+      expect(within(panel).getByText("Couldn't reach Shirly")).toBeInTheDocument()
+      expect(within(panel).getByText('Check your internet connection, then try again.')).toBeInTheDocument()
+      expect(panel).not.toHaveTextContent('Network Error')
+
+      receiptService.uploadReceipt.mockResolvedValue(uploaded())
+      await user.click(screen.getByRole('button', { name: 'Try again' }))
+      expect(receiptService.uploadReceipt.mock.calls[1][0]).toBe(file)
+      expect(await screen.findByRole('button', { name: /Approve and save/ })).toBeInTheDocument()
+    })
+
+    it('no answer in time: says it took too long', async () => {
+      await failWith(noAnswer('ECONNABORTED', 'timeout of 150000ms exceeded'))
+      const panel = screen.getByRole('alert')
+
+      expect(within(panel).getByText('That took too long')).toBeInTheDocument()
+      expect(within(panel).getByText('Reading the receipt took too long. Try again, or use a smaller photo.')).toBeInTheDocument()
+      expect(panel).not.toHaveTextContent('timeout of')
+      expect(within(panel).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    })
+  })
+
+  describe('when nothing the person sends will be accepted yet', () => {
+    it('no uploads left: says when to come back, and offers only the way back', async () => {
+      const said = 'You have used all 10 receipt uploads for today. You can upload again in about 5 hours.'
+      const { user } = await failWith(refused(429, said))
+      const panel = screen.getByRole('alert')
+
+      expect(within(panel).getByText('No uploads left for today')).toBeInTheDocument()
+      expect(within(panel).getByText(said)).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Choose another photo' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Choose a photo' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'Back to dashboard' }))
+      expect(await screen.findByText('Dashboard page')).toBeInTheDocument()
+    })
+
+    it('the login has run out: says to log in again, and offers only the way back', async () => {
+      await failWith(refused(401, 'Not authorized'))
+      const panel = screen.getByRole('alert')
+
+      expect(within(panel).getByText('You need to log in again')).toBeInTheDocument()
+      expect(within(panel).getByText('Your login has expired. Log out, log in again, then upload the photo.')).toBeInTheDocument()
+      expect(panel).not.toHaveTextContent('Not authorized')
+      expect(screen.queryByRole('button', { name: 'Choose another photo' })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Back to dashboard' })).toBeInTheDocument()
+    })
+  })
+
+  it('still shows other errors in the plain box, so the problem panel is only for photos', async () => {
+    itemService.getItems.mockRejectedValue(new Error('Network Error'))
+    renderPage()
+
+    const box = await screen.findByRole('alert')
+    expect(box).toHaveTextContent('Your items could not be loaded. Reload the page and try again.')
+    expect(box).not.toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Choose a photo' })).toBeInTheDocument()
   })
 })
 

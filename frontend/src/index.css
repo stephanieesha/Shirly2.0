@@ -775,6 +775,12 @@ footer {
   }
 }
 
+/* The receipt page moves the focus here when a photo cannot be read. */
+.problemPanel:focus-visible {
+  outline: 2px solid #C87941;
+  outline-offset: 2px;
+}
+
 @media (max-width: 600px) {
   .boxes {
     grid-template-columns: 1fr;

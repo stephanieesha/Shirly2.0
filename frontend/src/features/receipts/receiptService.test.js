@@ -1,5 +1,5 @@
 import axios from 'axios'
-import receiptService, { errorMessage } from './receiptService'
+import receiptService, { errorMessage, UPLOAD_TIMEOUT_MS } from './receiptService'
 
 jest.mock('axios', () => ({ __esModule: true, default: { post: jest.fn() } }))
 
@@ -17,7 +17,12 @@ describe('uploadReceipt', () => {
     expect(form).toBeInstanceOf(FormData)
     expect(form.get('receipt')).toBe(file)
     expect([...form.keys()]).toEqual(['receipt'])
-    expect(options).toEqual({ headers: { Authorization: 'Bearer tok-1' } })
+    expect(options).toEqual({ headers: { Authorization: 'Bearer tok-1' }, timeout: UPLOAD_TIMEOUT_MS })
+  })
+
+  it('waits longer than the server may take, which is two tries of a minute each', () => {
+    expect(UPLOAD_TIMEOUT_MS).toBe(150000)
+    expect(UPLOAD_TIMEOUT_MS).toBeGreaterThan(2 * 60 * 1000 + 5000)
   })
 
   it('lets the error through, so the page can show its message', async () => {
