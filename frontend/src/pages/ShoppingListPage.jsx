@@ -1,11 +1,27 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, Link } from 'react-router-dom'
 import { useSelector, useDispatch } from 'react-redux'
 import { toast } from 'react-toastify'
 import { generateShoppingList, buyItem, skipItem, createItem, reset } from '../features/items/itemSlice'
 import { getItems } from '../features/items/itemSlice'
 import { createListName, getListNames } from '../features/listName/listNameSlice'
 import Spinner from '../components/Spinner'
+
+// The ticks, prices and notes of a trip stay on this page until "Save & finish", so the item's
+// details open in a new tab. Opening them in this tab would throw the trip away.
+function ItemNameLink({ item, style }) {
+  return (
+    <Link
+      to={`/items/${item._id}`}
+      target='_blank'
+      rel='noopener noreferrer'
+      title='Open details in a new tab'
+      style={{ ...s.itemLink, ...style }}
+    >
+      {item.name}
+    </Link>
+  )
+}
 
 function ShoppingListPage() {
   const navigate = useNavigate()
@@ -447,7 +463,7 @@ function ShoppingListPage() {
                   {sortItems(pending, pendingSort).map((item) => (
                     <div key={item._id} style={s.tableRow}>
                       <div style={{ flex: 2 }}>
-                        <div style={s.itemName}>{item.name}</div>
+                        <div style={s.itemName}><ItemNameLink item={item} /></div>
                         <div style={s.itemMeta}>
                           {item.brand && `${item.brand} · `}{item._editFrequency}
                           {item.priceTrend && (
@@ -493,7 +509,7 @@ function ShoppingListPage() {
                   {sortItems(completed, completedSort).map((item, i) => (
                     <div key={i} style={{ ...s.tableRow, background: item._status === 'bought' ? '#F7FBF2' : '#FDFAF7', opacity: item._status === 'skipped' ? 0.6 : 1 }}>
                       <div style={{ flex: 2 }}>
-                        <div style={{ ...s.itemName, textDecoration: item._status === 'skipped' ? 'line-through' : 'none', color: item._status === 'skipped' ? '#9C7E6A' : '#2A1E14' }}>{item.name}</div>
+                        <div style={{ ...s.itemName, textDecoration: item._status === 'skipped' ? 'line-through' : 'none', color: item._status === 'skipped' ? '#9C7E6A' : '#2A1E14' }}><ItemNameLink item={item} style={item._status === 'skipped' ? { textDecoration: 'none' } : undefined} /></div>
                         <div style={s.itemMeta}>{item.brand && `${item.brand} · `}{item._editFrequency}</div>
                       </div>
                       <span style={{ ...s.priceCell, color: '#9C7E6A' }}>{item._status === 'bought' ? `₦${(Number(item._editUnitPrice) || 0).toLocaleString()}` : '—'}</span>
@@ -595,6 +611,7 @@ const s = {
   tableRow: { display: 'flex', alignItems: 'center', gap: '8px', padding: '11px 16px', borderTop: '0.5px solid #F0E8DC', background: '#fff' },
   itemName: { fontSize: '13px', fontWeight: '500', color: '#2A1E14' },
   itemMeta: { fontSize: '11px', color: '#9C7E6A', marginTop: '2px' },
+  itemLink: { color: 'inherit', textDecoration: 'underline dotted', textDecorationColor: '#C8B09A', textUnderlineOffset: '3px', cursor: 'pointer' },
   cellInput: { flex: 1, padding: '5px 8px', border: '0.5px solid #D4C4B0', borderRadius: '6px', fontSize: '13px', color: '#2A1E14', background: '#FDFAF7', fontFamily: 'sans-serif', minWidth: '0' },
   priceCell: { flex: 1, fontSize: '13px', color: '#2A1E14' },
   boughtBtn: { padding: '5px 10px', background: '#3D2B1F', color: '#FAF0E4', border: 'none', borderRadius: '6px', fontSize: '12px', fontWeight: '500', cursor: 'pointer', whiteSpace: 'nowrap' },

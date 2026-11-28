@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useLocation } from 'react-router-dom'
 import { useSelector, useDispatch } from 'react-redux'
 import { toast } from 'react-toastify'
 import { getItem, buyItem, disableItem, enableItem, reset } from '../features/items/itemSlice'
@@ -10,6 +10,7 @@ import {
 
 function ItemDetailPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const dispatch = useDispatch()
   const { itemId } = useParams()
   const { user } = useSelector((state) => state.auth)
@@ -68,6 +69,13 @@ function ItemDetailPage() {
     }))
     setShowBuyForm(false)
     toast.success('Purchase recorded!')
+  }
+
+  // This page opens in a new tab from the shopping list. A new tab has no earlier page of
+  // the app to go back to, so Back would do nothing there.
+  const onBack = () => {
+    if (location.key === 'default') navigate('/shopping')
+    else navigate(-1)
   }
 
   const priceTrend = () => {
@@ -159,7 +167,7 @@ function ItemDetailPage() {
   return (
     <div style={s.app}>
       <div style={s.topbar}>
-        <button style={s.backBtn} onClick={() => navigate(-1)}>← Back</button>
+        <button style={s.backBtn} onClick={onBack}>← Back</button>
         <div style={s.logo}>Shirl<span style={s.logoAccent}>y</span></div>
       </div>
 
