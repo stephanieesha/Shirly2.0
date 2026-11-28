@@ -9,6 +9,15 @@ const {
 const { ReceiptReadError } = require('../utils/receiptReader')
 const { validateReceiptData } = require('../utils/receiptValidation')
 const { matchItemsToLists } = require('../utils/receiptMatcher')
+const {
+  isObjectId,
+  sameId,
+  parseApproval,
+  purchaseTime,
+  hasReceipt,
+  recordPurchase,
+} = require('../utils/receiptApproval')
+const { round } = require('../utils/receiptValidation')
 
 // Everything the controller needs comes in as an argument, so the tests can use a fake
 // database, a fake reader and a fixed clock.
@@ -111,7 +120,93 @@ const createReceiptController = ({ Receipt, Item, readReceipt, now = () => new D
     })
   })
 
-  return { uploadReceipt }
+  // Saves what the person confirmed on the review screen into the history of their items.
+  const approveReceipt = asyncHandler(async (req, res) => {
+    const current = now()
+    const userId = req.user._id
+
+    if (!isObjectId(req.params.id)) {
+      res.status(404)
+      throw new Error('Receipt not found.')
+    }
+    const receipt = await Receipt.findOne({ _id: req.params.id, user: userId })
+    if (!receipt) {
+      res.status(404)
+      throw new Error('Receipt not found.')
+    }
+    if (receipt.status === 'approved') {
+      res.status(409)
+      throw new Error('This receipt was already saved to your history.')
+    }
+    if (receipt.status !== 'read') {
+      res.status(409)
+      throw new Error('This receipt was not read, so there is nothing to save.')
+    }
+
+    const parsed = parseApproval(req.body, { receiptDate: receipt.receiptDate, now: current })
+    if (!parsed.ok) {
+      res.status(parsed.status)
+      throw new Error(parsed.message)
+    }
+
+    // Every line must go to one of the person's own items that is still switched on.
+    const items = await Item.find({
+      _id: { $in: parsed.purchases.map((purchase) => purchase.itemId) },
+      user: userId,
+      itemDisabled: false,
+    })
+    const itemFor = (purchase) => items.find((item) => sameId(item._id, purchase.itemId))
+    if (parsed.purchases.some((purchase) => !itemFor(purchase))) {
+      res.status(400)
+      throw new Error('One of the items is no longer on your lists. Choose another item or remove the line.')
+    }
+
+    // Take the receipt before anything is written. Two clicks on Approve at the same moment
+    // cannot both pass this step, so the purchases are never added twice.
+    const claimed = await Receipt.findOneAndUpdate(
+      { _id: receipt._id, status: 'read' },
+      { $set: { status: 'approved', approvedAt: current } },
+      { new: true }
+    )
+    if (!claimed) {
+      res.status(409)
+      throw new Error('This receipt was already saved to your history.')
+    }
+
+    const at = purchaseTime(parsed.date, current)
+    try {
+      for (const purchase of parsed.purchases) {
+        const item = itemFor(purchase)
+        // Added by an earlier attempt that stopped half way: do not add it again.
+        if (hasReceipt(item, receipt._id)) continue
+        recordPurchase(item, purchase, { receiptId: receipt._id, at })
+        await item.save()
+      }
+    } catch (error) {
+      console.error('Saving a receipt failed:', error && error.message)
+      // Give the receipt back so the person can try again. The items already saved keep this
+      // receipt's id, so the retry skips them.
+      await Receipt.updateOne(
+        { _id: receipt._id, status: 'approved' },
+        { $set: { status: 'read', approvedAt: null } }
+      ).catch((undoError) => console.error('Could not reopen the receipt:', undoError && undoError.message))
+      res.status(500)
+      throw new Error('Could not save this receipt to your history. Try again.')
+    }
+
+    res.json({
+      receipt: { id: receipt._id, status: 'approved', date: parsed.date },
+      saved: parsed.purchases.map((purchase) => ({
+        itemId: itemFor(purchase)._id,
+        name: itemFor(purchase).name,
+        quantity: purchase.quantity,
+        price: purchase.price,
+      })),
+      total: round(parsed.purchases.reduce((sum, purchase) => sum + purchase.price, 0), 2),
+    })
+  })
+
+  return { uploadReceipt, approveReceipt }
 }
 
 module.exports = { createReceiptController }

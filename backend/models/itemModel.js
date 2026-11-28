@@ -9,11 +9,13 @@ const purchaseSnapshotSchema = mongoose.Schema(
     price: Number,
     frequency: String,
     comment: String,
+    // When it was bought. The code that records the purchase sets it, because a receipt can
+    // be from an earlier day. Mongoose's own timestamps would overwrite it with the time of saving.
+    updatedAt: { type: Date, default: Date.now },
+    // Only set when the purchase came from an approved receipt.
+    receipt: { type: mongoose.Schema.Types.ObjectId, ref: 'Receipt' },
   },
-  {
-    _id: false,
-    timestamps: { createdAt: false, updatedAt: 'updatedAt' },
-  }
+  { _id: false }
 )
 
 const itemSchema = mongoose.Schema(

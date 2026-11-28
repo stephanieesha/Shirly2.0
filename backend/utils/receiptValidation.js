@@ -117,4 +117,13 @@ const validateReceiptData = (raw, { now = new Date() } = {}) => {
   }
 }
 
-module.exports = { validateReceiptData, MAX_ITEMS, MAX_NAME_LENGTH }
+module.exports = {
+  validateReceiptData,
+  validDate,
+  toNumber,
+  round,
+  MAX_ITEMS,
+  MAX_NAME_LENGTH,
+  MAX_QUANTITY,
+  MAX_PRICE,
+}

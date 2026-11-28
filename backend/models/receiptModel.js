@@ -27,8 +27,10 @@ const receiptSchema = mongoose.Schema(
     originalName: { type: String, default: 'receipt' },
     mediaType: { type: String, required: true },
     sizeBytes: { type: Number, required: true },
-    // 'failed' receipts do not count towards the daily limit.
-    status: { type: String, enum: ['uploaded', 'read', 'failed'], default: 'uploaded' },
+    // 'failed' receipts do not count towards the daily limit. 'approved' means the person
+    // reviewed the lines and they were saved to the items' history.
+    status: { type: String, enum: ['uploaded', 'read', 'failed', 'approved'], default: 'uploaded' },
+    approvedAt: { type: Date, default: null },
     store: { type: String, default: '' },
     receiptDate: { type: String, default: null }, // YYYY-MM-DD as printed on the receipt
     total: { type: Number, default: null },

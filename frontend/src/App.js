@@ -11,6 +11,7 @@ import ShoppingListPage from './pages/ShoppingListPage'
 import CategoryBinPage from './pages/CategoryBinPage'
 import ItemBinPage from './pages/ItemBinPage'
 import InventoryPage from './pages/InventoryPage'
+import ReceiptPage from './pages/ReceiptPage'
 import ErrorBoundary from './components/ErrorBoundary'
 
 function PrivateRoute({ children }) {
@@ -33,6 +34,7 @@ function App() {
             <Route path='/items/:itemId' element={<PrivateRoute><ItemDetailPage /></PrivateRoute>} />
             <Route path='/inventory' element={<PrivateRoute><InventoryPage /></PrivateRoute>} />
             <Route path='/shopping' element={<PrivateRoute><ShoppingListPage /></PrivateRoute>} />
+            <Route path='/receipts' element={<PrivateRoute><ReceiptPage /></PrivateRoute>} />
             <Route path='/lists/bin' element={<PrivateRoute><CategoryBinPage /></PrivateRoute>} />
             <Route path='/lists/:listId/bin' element={<PrivateRoute><ItemBinPage /></PrivateRoute>} />
           </Routes>

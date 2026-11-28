@@ -275,6 +275,7 @@ function ShoppingListPage() {
             <button style={s.addItemBtn} onClick={() => setShowAddPanel(!showAddPanel)}>
               {showAddPanel ? 'Cancel' : '+ Add item'}
             </button>
+            <button style={s.summaryBtn} onClick={() => navigate('/receipts')}>🧾 Scan receipt</button>
             {pending.length > 0 && (
               <button style={s.summaryBtn} onClick={() => setShowSummary(!showSummary)}>
                 {showSummary ? 'Hide summary' : '📋 Summary'}
